@@ -208,7 +208,7 @@ fn is_scripted_launcher_invocation() -> bool {
 fn should_show_launcher_error_dialog_for_context(raw_args: &[String], scripted: bool) -> bool {
     // 这一段只给真实双击入口弹窗；脚本和 helper 参数调用只返回退出码并写日志。
     // Show dialogs only for true double-click launches; scripted and helper invocations return exit codes and logs.
-    raw_args.is_empty() && !scripted
+    (raw_args.is_empty() || raw_args.iter().all(|arg| arg.starts_with("-psn_"))) && !scripted
 }
 
 /// 这一段记录 launcher 顶层错误，避免 Windows GUI exe 失败时无诊断信息。
@@ -270,9 +270,12 @@ async fn activate_or_launch_existing_codex(
 
     // 这一段先尝试复用并置前已有 Codex 主窗口。
     // Try to reuse and foreground an existing Codex main window first.
-    let reuse = codex_pro_core::windows_shell::try_reuse_running_codex(&target.app_user_model_id)
-        .await
-        .context("复用 Codex 窗口失败 / failed to reuse Codex window")?;
+    let reuse = codex_pro_core::windows_shell::try_reuse_running_codex(
+        &target.app_user_model_id,
+        &target.executable,
+    )
+    .await
+    .context("复用 Codex 窗口失败 / failed to reuse Codex window")?;
     for line in &reuse.diagnostics {
         append_log_line(&log_path, line).await?;
     }
@@ -329,7 +332,7 @@ async fn activate_or_launch_existing_codex(
         )
         .await?;
         bail!(
-            "检测到官方 Codex 已在运行，但没有可注入的 CDP 调试端口。请先完全退出官方 Codex，再双击 Codex-Pro-Launcher.exe。 / Official Codex is already running without an injectable CDP debugging port. Fully exit Codex first, then double-click Codex-Pro-Launcher.exe."
+            "官方 Codex 已在运行，但没有可注入的 CDP 调试端口。请完全退出官方应用，再通过 Codex-Pro-Launcher 启动。 / The official app is already running without an injectable CDP port. Quit it fully, then start it through Codex-Pro-Launcher."
         );
     }
 
@@ -558,6 +561,10 @@ mod tests {
     #[test]
     fn foreground_launcher_errors_show_dialog() {
         assert!(should_show_launcher_error_dialog_for_context(&[], false));
+        assert!(should_show_launcher_error_dialog_for_context(
+            &["-psn_0_12345".to_string()],
+            false
+        ));
     }
 
     #[test]

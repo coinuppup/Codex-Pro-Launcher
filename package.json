@@ -32,6 +32,7 @@
     "check:rust-bridge": "cargo test --target-dir private/target -p codex-pro-bridge",
     "build:launcher": "powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts/build-launcher-exe.ps1",
     "build:rust": "powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts/build-rust-single-exe.ps1",
+    "build:macos": "bash scripts/build-macos.sh",
     "doctor": "cargo run --target-dir private/target --bin Codex-Pro-Launcher -- --dry-run",
     "doctor:rust": "cargo run --target-dir private/target --bin Codex-Pro-Launcher -- --dry-run",
     "doctor:rust:dev": "cargo run --target-dir private/target/codex-pro-dev --bin Codex-Pro-Launcher -- --dry-run --dev-runtime --source-root .",

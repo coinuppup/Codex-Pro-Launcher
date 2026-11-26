@@ -6,6 +6,8 @@ pub mod diagnostics;
 pub mod injection;
 pub mod injection_manifest;
 pub mod local_config;
+#[cfg(target_os = "macos")]
+pub mod macos;
 pub mod native_bridge;
 pub mod paths;
 pub mod ports;

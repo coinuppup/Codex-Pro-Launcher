@@ -47,19 +47,40 @@ pub fn normalize_codex_path(value: &str) -> String {
         return String::new();
     }
     let path = PathBuf::from(trimmed);
-    let path_text = path.to_string_lossy();
-    if path_text.to_ascii_lowercase().ends_with("chatgpt.exe") {
-        return path_text.to_string();
-    }
-    if path_text.to_ascii_lowercase().ends_with("\\app")
-        || path_text.to_ascii_lowercase().ends_with("/app")
+    #[cfg(target_os = "macos")]
     {
-        return path.join("ChatGPT.exe").to_string_lossy().to_string();
+        // 这一段接受 .app 包或其可执行文件，避免把 macOS 安装误判为 Windows 包。
+        // Accept an app bundle or its executable without applying Windows package rules.
+        if path.extension().is_some_and(|extension| extension == "app") {
+            return crate::macos::bundle_executable(&path)
+                .unwrap_or_else(|| path.join("Contents/MacOS/ChatGPT"))
+                .to_string_lossy()
+                .to_string();
+        }
+        if path.is_file() || path.to_string_lossy().contains("/Contents/MacOS/") {
+            return path.to_string_lossy().to_string();
+        }
+        return crate::macos::bundle_executable(&path.join("ChatGPT.app"))
+            .unwrap_or_else(|| path.join("ChatGPT.app/Contents/MacOS/ChatGPT"))
+            .to_string_lossy()
+            .to_string();
     }
-    path.join("app")
-        .join("ChatGPT.exe")
-        .to_string_lossy()
-        .to_string()
+    #[cfg(not(target_os = "macos"))]
+    {
+        let path_text = path.to_string_lossy();
+        if path_text.to_ascii_lowercase().ends_with("chatgpt.exe") {
+            return path_text.to_string();
+        }
+        if path_text.to_ascii_lowercase().ends_with("\\app")
+            || path_text.to_ascii_lowercase().ends_with("/app")
+        {
+            return path.join("ChatGPT.exe").to_string_lossy().to_string();
+        }
+        path.join("app")
+            .join("ChatGPT.exe")
+            .to_string_lossy()
+            .to_string()
+    }
 }
 
 /// 这一段从 ChatGPT.exe 路径推导 AppUserModelId。
@@ -139,13 +160,34 @@ fn resolve_default_codex_executable() -> String {
 /// 这一段查找最新安装的 ChatGPT.exe。
 /// Find the latest installed ChatGPT.exe.
 fn find_latest_installed_codex_executable() -> Option<PathBuf> {
+    #[cfg(target_os = "macos")]
+    {
+        // 这一段查找标准应用目录，兼容新版 ChatGPT 与旧版 Codex 名称。
+        // Search standard application directories for both current and legacy app names.
+        let mut roots = vec![PathBuf::from("/Applications")];
+        if let Some(home) = std::env::var_os("HOME") {
+            roots.push(PathBuf::from(home).join("Applications"));
+        }
+        for root in roots {
+            for name in ["ChatGPT", "Codex"] {
+                if let Some(executable) =
+                    crate::macos::bundle_executable(&root.join(format!("{name}.app")))
+                {
+                    if executable.is_file() {
+                        return Some(executable);
+                    }
+                }
+            }
+        }
+        None
+    }
     // 这一段目前只需要 Windows MSIX 包路径，其他平台保留空实现。
     // Currently only Windows MSIX package paths are needed; other platforms keep an empty implementation.
     #[cfg(windows)]
     {
         find_latest_windowsapps_codex_executable()
     }
-    #[cfg(not(windows))]
+    #[cfg(all(not(windows), not(target_os = "macos")))]
     {
         None
     }
@@ -406,6 +448,7 @@ mod tests {
         assert!(!should_refuse_direct_windowsapps_launch(executable));
     }
 
+    #[cfg(windows)]
     #[test]
     fn renamed_desktop_path_is_not_treated_as_a_directory() {
         // 这一段验证新版主程序路径直接保留，目录输入才追加程序文件名。
@@ -420,5 +463,14 @@ mod tests {
         assert!(!should_refuse_direct_windowsapps_launch(
             r"C:\Tools\Codex\app\ChatGPT.exe"
         ));
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn macos_bundle_path_resolves_to_executable() {
+        assert_eq!(
+            normalize_codex_path("/Applications/ChatGPT.app"),
+            "/Applications/ChatGPT.app/Contents/MacOS/ChatGPT"
+        );
     }
 }

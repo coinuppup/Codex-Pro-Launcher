@@ -99,8 +99,21 @@ fn launch_elevated_executable_blocking(executable: &str, arguments: &str) -> any
 
 /// 这一段在非 Windows 平台忽略 GUI 错误提示。
 /// Ignore GUI error dialogs on non-Windows platforms.
-#[cfg(not(windows))]
+#[cfg(all(not(windows), not(target_os = "macos")))]
 pub fn show_error_message_box(_title: &str, _message: &str) {}
+
+/// 这一段用系统对话框显示双击启动失败原因。
+/// Show launch failures in a native macOS dialog for Finder launches.
+#[cfg(target_os = "macos")]
+pub fn show_error_message_box(title: &str, message: &str) {
+    const SCRIPT: &str = "on run argv\n display dialog (item 2 of argv) with title (item 1 of argv) buttons {\"OK\"} default button \"OK\" with icon stop\nend run";
+    let _ = std::process::Command::new("/usr/bin/osascript")
+        .arg("-e")
+        .arg(SCRIPT)
+        .arg(title)
+        .arg(message)
+        .status();
+}
 
 /// 这一段显示前台 launcher 错误提示。
 /// Show a foreground launcher error message.
@@ -395,17 +408,57 @@ pub async fn focus_external_diff_window(process_id: u32, tool_path: &str) -> any
 
 /// 这一段在非 Windows 平台不做窗口复用。
 /// Do not attempt window reuse on non-Windows platforms.
-#[cfg(not(windows))]
+#[cfg(all(not(windows), not(target_os = "macos")))]
 pub async fn try_reuse_running_codex(
     _app_user_model_id: &str,
+    _executable: &str,
 ) -> anyhow::Result<WindowReuseResult> {
     Ok(WindowReuseResult::default())
+}
+
+/// 这一段检测 macOS 已运行的官方应用，避免启动第二个同配置进程吞掉调试参数。
+/// Detect an existing macOS app so a second process cannot silently lose debugging arguments.
+#[cfg(target_os = "macos")]
+pub async fn try_reuse_running_codex(
+    _app_user_model_id: &str,
+    executable: &str,
+) -> anyhow::Result<WindowReuseResult> {
+    let running = crate::macos::running_app_executables().unwrap_or_default();
+    let selected = running
+        .iter()
+        .filter(|path| path.as_path() == std::path::Path::new(executable))
+        .count();
+    // 这一段只置前选定的应用包，避免相同 Bundle ID 的旧版应用抢焦点。
+    // Foreground only the selected bundle so a legacy app with the same bundle ID cannot steal focus.
+    let focused = if selected > 0 {
+        std::path::Path::new(executable)
+            .ancestors()
+            .nth(3)
+            .is_some_and(|bundle| {
+                std::process::Command::new("/usr/bin/open")
+                    .arg("-a")
+                    .arg(bundle)
+                    .status()
+                    .is_ok_and(|status| status.success())
+            })
+    } else {
+        false
+    };
+    Ok(WindowReuseResult {
+        handled: selected > 0,
+        focused,
+        method: "macos-process".to_string(),
+        diagnostics: vec![format!("MacOS: selected app process count={selected}")],
+    })
 }
 
 /// 这一段复用并置前已运行的 Windows Codex 主窗口。
 /// Reuse and foreground an already-running Windows Codex main window.
 #[cfg(windows)]
-pub async fn try_reuse_running_codex(app_user_model_id: &str) -> anyhow::Result<WindowReuseResult> {
+pub async fn try_reuse_running_codex(
+    app_user_model_id: &str,
+    _executable: &str,
+) -> anyhow::Result<WindowReuseResult> {
     use std::collections::HashSet;
     use std::ffi::OsStr;
     use std::os::windows::ffi::OsStrExt;

@@ -1037,6 +1037,7 @@ mod tests {
         );
     }
 
+    #[cfg(windows)]
     #[test]
     fn parser_normalizes_safe_relative_paths() {
         let request = parse_external_diff_request(&json!({
@@ -1050,6 +1051,24 @@ mod tests {
         assert_eq!(request.path, "src/app.js");
         assert_eq!(request.previous_path, "old/app.js");
         assert_eq!(request.tool_path, PathBuf::from("C:/tool.exe"));
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn parser_normalizes_safe_relative_paths_on_macos() {
+        // 这一段使用 macOS 绝对路径验证相同的相对文件名规整逻辑。
+        // Use macOS absolute paths to validate the same relative filename normalization.
+        let request = parse_external_diff_request(&json!({
+            "cwd": "/tmp/work",
+            "path": ".\\src//app.js",
+            "previousPath": "./old//app.js",
+            "toolPath": "\"/usr/bin/diff\"",
+            "changeKind": "modified"
+        }))
+        .expect("valid macOS request should parse");
+        assert_eq!(request.path, "src/app.js");
+        assert_eq!(request.previous_path, "old/app.js");
+        assert_eq!(request.tool_path, PathBuf::from("/usr/bin/diff"));
     }
 
     #[test]

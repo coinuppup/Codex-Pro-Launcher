@@ -96,7 +96,11 @@ pub fn codex_processes_are_absent() -> bool {
     {
         windows_count_codex_processes().is_some_and(|count| count == 0)
     }
-    #[cfg(not(windows))]
+    #[cfg(target_os = "macos")]
+    {
+        crate::macos::running_app_executables().is_some_and(|paths| paths.is_empty())
+    }
+    #[cfg(all(not(windows), not(target_os = "macos")))]
     {
         false
     }
@@ -111,7 +115,11 @@ pub fn find_running_codex_executable() -> Option<PathBuf> {
     {
         windows_find_running_codex_executable()
     }
-    #[cfg(not(windows))]
+    #[cfg(target_os = "macos")]
+    {
+        crate::macos::running_app_executables()?.into_iter().next()
+    }
+    #[cfg(all(not(windows), not(target_os = "macos")))]
     {
         None
     }
@@ -150,6 +158,7 @@ pub fn is_windowsapps_codex_executable(path: &std::path::Path) -> bool {
 
 /// 这一段判断进程镜像名是否是官方 Codex 进程名。
 /// Return whether a process image name is the official Codex process name.
+#[cfg(any(windows, test))]
 fn is_codex_process_image_name(exe_file: &str) -> bool {
     // 这一段只匹配完整镜像名，避免误把 Codex-Pro-Launcher 等工具进程算作官方 Codex。
     // Match only the full image name so tools such as Codex-Pro-Launcher are not counted as official Codex.
